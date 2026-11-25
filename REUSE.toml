@@ -1,0 +1,22 @@
+version = 1
+
+[[annotations]]
+path = "tests/stories/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Shawn Bullock", "2026 Abhishek Mallepalli"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = [
+    "docs/**",
+    "agents/**",
+    "schema/**",
+    "README.md",
+    "CLAUDE.md",
+    "Cargo.lock",
+    ".gitignore",
+    "LICENSE",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Abhishek Mallepalli", "2026 Shawn Bullock"]
+SPDX-License-Identifier = "MIT"
