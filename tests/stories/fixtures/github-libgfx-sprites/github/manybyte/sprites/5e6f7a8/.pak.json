@@ -1,0 +1,12 @@
+{
+  "pak": 1,
+  "name": "@manybyte/sprites",
+  "version": "0.3.0",
+  "description": "sprites for the NES",
+  "license": "MIT",
+  "dependencies": {
+    "libnes": {
+      "pak": "github:manybyte/libnes@=0.2.1"
+    }
+  }
+}

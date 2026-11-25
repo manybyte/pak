@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Abhishek Mallepalli
+# SPDX-FileCopyrightText: 2026 Shawn Bullock
+# SPDX-License-Identifier: MIT
+#
+# Origin:         https://github.com/manybyte/pak
+#
+# Author:         Abhishek Mallepalli (@noisethanks),
+#                   via https://github.com/manybyte/pak
+# Co-author:      Shawn Bullock (@shawnthehumble),
+#                   via https://github.com/manybyte/pak
+#
+# Copyright (c) 2026 Abhishek Mallepalli
+# Copyright (c) 2026 Shawn Bullock
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to
+# deal in the Software without restriction, including without limitation the
+# rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+# sell copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+# FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+# IN THE SOFTWARE.
+
+set -e
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR/.."
+
+# devops/tag — create or push release tags.
+#
+# Modes (create is the default; the two push modes never create):
+#   devops/tag                 # create tag v<version> at HEAD (local only)
+#   devops/tag --force         # create even if the working tree is dirty
+#   devops/tag --push          # push all: git push --follow-tags
+#                              #   (your commits + every annotated tag reachable
+#                              #    from them; stray tags elsewhere are skipped)
+#   devops/tag --tag <version> # push only v<version> to origin (accepts 0.2.0
+#                              #   or v0.2.0); the tag must already exist locally
+#
+# The version for create is read via devops/version (source of truth:
+# `[workspace.package] version` in Cargo.toml). Tag name is "v<version>", e.g.
+# v0.2.0, the form pak itself reads as a version in a repo's tags.
+
+PUSH_ALL=false
+PUSH_TAG=""
+FORCE=false
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --push)  PUSH_ALL=true ;;
+    --tag)
+      shift
+      if [[ -z "${1:-}" ]]; then
+        echo "Aborting: --tag needs a <version>, e.g. --tag 0.2.0" >&2
+        exit 1
+      fi
+      PUSH_TAG="$1"
+      ;;
+    --force) FORCE=true ;;
+    *) echo "Unknown argument: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+if [[ "$PUSH_ALL" == true && -n "$PUSH_TAG" ]]; then
+  echo "Aborting: --push (all) and --tag <version> are mutually exclusive." >&2
+  exit 1
+fi
+
+# --- Push mode: --tag <version> — sync one existing tag, no create ---
+if [[ -n "$PUSH_TAG" ]]; then
+  TAG="v${PUSH_TAG#v}"   # accept either 0.2.0 or v0.2.0
+  if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+    echo "Aborting: tag ${TAG} does not exist locally. Create it first with devops/tag." >&2
+    exit 1
+  fi
+  git push origin "${TAG}"
+  echo "Pushed ${TAG} to origin"
+  exit 0
+fi
+
+# --- Push mode: --push — sync commits + all reachable annotated tags ---
+if [[ "$PUSH_ALL" == true ]]; then
+  git push --follow-tags
+  echo "Pushed commits + reachable annotated tags to origin"
+  exit 0
+fi
+
+# --- Create mode (default): tag v<version> at HEAD, local only ---
+VERSION="$(devops/version)"
+TAG="v${VERSION}"
+
+if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+  echo "Tag ${TAG} already exists." >&2
+  exit 1
+fi
+
+# Version-mismatch guard: devops/version reads the working-tree Cargo.toml, so an
+# uncommitted bump would name the tag v<working> while the commit it points at
+# still says v<committed>. Catch that before the generic dirty-tree check so the
+# message names both versions.
+HEAD_VERSION="$(git show HEAD:Cargo.toml 2>/dev/null | awk '
+  /^\[workspace.package\]/ { inside = 1; next }
+  /^\[/ { inside = 0 }
+  inside && /^version = "/ { gsub(/.*= "|".*/, ""); print; exit }' || true)"
+if [[ "$HEAD_VERSION" != "$VERSION" ]]; then
+  echo "Warning: the version in Cargo.toml is uncommitted — working tree is v${VERSION} but HEAD is v${HEAD_VERSION:-none}." >&2
+  echo "         Tag ${TAG} would point at a commit that doesn't say v${VERSION}." >&2
+  if [[ "$FORCE" != true ]]; then
+    echo "Aborting: commit the version bump first, or pass --force to tag anyway." >&2
+    exit 1
+  fi
+fi
+
+if [[ -n "$(git status --porcelain)" ]]; then
+  if [[ "$FORCE" == true ]]; then
+    echo "Warning: working tree is dirty — tag will point at the last commit, not your uncommitted changes." >&2
+  else
+    echo "Aborting: working tree is dirty. Commit your changes or pass --force to tag anyway." >&2
+    exit 1
+  fi
+fi
+
+git tag -a "${TAG}" -m "Release ${TAG}"
+echo "Created tag ${TAG} at $(git rev-parse --short HEAD)"

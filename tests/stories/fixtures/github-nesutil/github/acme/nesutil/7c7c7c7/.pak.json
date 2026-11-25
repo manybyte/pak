@@ -1,0 +1,10 @@
+{
+  "pak": 1,
+  "name": "@acme/nesutil",
+  "version": "1.0.0",
+  "description": "NES helpers",
+  "license": "MIT",
+  "files": [
+    "inc"
+  ]
+}

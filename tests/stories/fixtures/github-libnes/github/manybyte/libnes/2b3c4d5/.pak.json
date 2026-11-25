@@ -1,0 +1,26 @@
+{
+  "pak": 1,
+  "name": "@manybyte/libnes",
+  "version": "0.2.0",
+  "description": "NES runtime for ca65 and cc65",
+  "license": "MIT",
+  "files": [
+    "inc",
+    "include",
+    "README.md",
+    "LICENSE"
+  ],
+  "profiles": {
+    "nrom": [
+      "build/lib/libnes-nrom.lib",
+      "cfg/libnes-nrom.cfg"
+    ],
+    "unrom": [
+      "build/lib/libnes-unrom.lib",
+      "cfg/libnes-unrom.cfg"
+    ],
+    "mmc1": [
+      "build/lib/libnes-mmc1.lib"
+    ]
+  }
+}

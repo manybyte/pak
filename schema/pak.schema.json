@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": ".pak.json version 1",
+  "description": "Local manifest validation for pak format version 1. Identity is required only for publishing. Unknown fields are allowed. pak checks JSON spelling, filesystem and resolution rules, dynamic cross-field membership, balanced SPDX syntax and token semantics, and u64 numeric bounds.",
+  "type": "object",
+  "required": [
+    "pak"
+  ],
+  "properties": {
+    "pak": {
+      "type": "integer",
+      "const": 1
+    },
+    "name": {
+      "$ref": "#/$defs/packageName"
+    },
+    "version": {
+      "$ref": "#/$defs/version"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200,
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "description": "SPDX token and operator order, allowing unknown local identifiers. pak checks balanced parentheses and identifier, plus and WITH semantics; publishing checks the SPDX list.",
+      "pattern": "^[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:\\([\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)*(?!(?:AND|OR|WITH)(?:[^A-Za-z0-9.:-]|$))[A-Za-z0-9.:-]+\\+?(?:[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+WITH[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(?!(?:AND|OR|WITH)(?:[^A-Za-z0-9.:-]|$))[A-Za-z0-9.:-]+\\+?)?(?:[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\))*(?:[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:AND|OR)[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:\\([\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)*(?!(?:AND|OR|WITH)(?:[^A-Za-z0-9.:-]|$))[A-Za-z0-9.:-]+\\+?(?:[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+WITH[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+(?!(?:AND|OR|WITH)(?:[^A-Za-z0-9.:-]|$))[A-Za-z0-9.:-]+\\+?)?(?:[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\))*)*[\\u0009-\\u000d \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "not": {
+          "pattern": "\\p{Uppercase}"
+        },
+        "minLength": 1
+      }
+    },
+    "main": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/filePath"
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/filePath"
+          }
+        }
+      ]
+    },
+    "files": {
+      "$ref": "#/$defs/entries"
+    },
+    "profiles": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/entries"
+      }
+    },
+    "kinds": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/strings"
+      },
+      "description": "Kind names and endings are free-form. pak checks that an ending belongs to only one kind."
+    },
+    "exclude": {
+      "$ref": "#/$defs/strings"
+    },
+    "compatibility": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/compatibilityEntry"
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/compatibilityEntry"
+            }
+          }
+        ]
+      }
+    },
+    "dependencies": {
+      "$ref": "#/$defs/dependencies"
+    },
+    "peerDependencies": {
+      "$ref": "#/$defs/dependencies"
+    },
+    "use": {
+      "$ref": "#/$defs/strings",
+      "description": "Dependency property names to link. pak checks membership in dependencies."
+    },
+    "glossary": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/strings"
+      }
+    },
+    "allowConflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/packageName"
+      }
+    },
+    "overrides": {
+      "$ref": "#/$defs/overrides"
+    },
+    "scripts": {
+      "type": "object",
+      "properties": {
+        "prepack": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "additionalProperties": true
+    },
+    "authors": {},
+    "repository": {},
+    "homepage": {
+      "$ref": "#/$defs/text"
+    },
+    "readme": {
+      "$ref": "#/$defs/text"
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "packageName": {
+      "type": "string",
+      "pattern": "^@(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|clock\\$|conin\\$|conout\\$)(?:/|@|$))(?![a-z0-9-]*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?/(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|clock\\$|conin\\$|conout\\$)(?:/|@|$))(?![a-z0-9-]*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "requirement": {
+      "type": "string",
+      "pattern": "^ *(?:[xX*]|(?:[~^=]|[<>]=?)? *(?:0|[1-9][0-9]*)(?:\\.(?:[xX*](?:\\.[xX*])?|(?:0|[1-9][0-9]*)(?:\\.(?:[xX*]|(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?))?))? *(?:, *(?:[~^=]|[<>]=?)? *(?:0|[1-9][0-9]*)(?:\\.(?:[xX*](?:\\.[xX*])?|(?:0|[1-9][0-9]*)(?:\\.(?:[xX*]|(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?))?))? *){0,31}) *$",
+      "description": "Cargo requirement syntax, including wildcard placement, SemVer suffixes and at most 32 comparators. pak also checks u64 numeric bounds."
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "allOf": [
+        {
+          "not": {
+            "pattern": "[\\\\\\u0000-\\u001f\\u007f-\\u009f]"
+          }
+        },
+        {
+          "not": {
+            "pattern": "^(?:\\./)*(?:/|[A-Za-z]:)"
+          }
+        }
+      ]
+    },
+    "filePath": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/relativePath"
+        },
+        {
+          "pattern": "^(?:\\./)*(?:\\.|(?!(?:\\.|\\.\\.)(?:/|$))[^/]+(?:/(?!(?:\\.|\\.\\.)(?:/|$))[^/]+)*/?)?$"
+        }
+      ]
+    },
+    "file": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/filePath"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/filePath"
+            },
+            "to": {
+              "$ref": "#/$defs/filePath"
+            },
+            "kind": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/file"
+          },
+          {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/filePath"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "$ref": "#/$defs/filePath"
+                    },
+                    "to": {
+                      "$ref": "#/$defs/filePath"
+                    },
+                    "kind": {
+                      "$ref": "#/$defs/text"
+                    },
+                    "for": {
+                      "$ref": "#/$defs/compatibilityEntry"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "compatibilityEntry": {
+      "type": "string",
+      "pattern": "^[^@]+(?:@[0-9]+(?:\\.[0-9]+)*)?$"
+    },
+    "source": {
+      "type": "string",
+      "anyOf": [
+        {
+          "pattern": "^@(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|clock\\$|conin\\$|conout\\$)(?:/|@|$))(?![a-z0-9-]*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?/(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|clock\\$|conin\\$|conout\\$)(?:/|@|$))(?![a-z0-9-]*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?@ *(?:[xX*]|(?:[~^=]|[<>]=?)? *(?:0|[1-9][0-9]*)(?:\\.(?:[xX*](?:\\.[xX*])?|(?:0|[1-9][0-9]*)(?:\\.(?:[xX*]|(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?))?))? *(?:, *(?:[~^=]|[<>]=?)? *(?:0|[1-9][0-9]*)(?:\\.(?:[xX*](?:\\.[xX*])?|(?:0|[1-9][0-9]*)(?:\\.(?:[xX*]|(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?))?))? *){0,31}) *$"
+        },
+        {
+          "pattern": "^github:(?!(?:\\.|\\.\\.)(?:/|@|#|$))[A-Za-z0-9_.-]+/(?!(?:\\.|\\.\\.)(?:/|@|#|$))[A-Za-z0-9_.-]+(?:@ *(?:[xX*]|(?:[~^=]|[<>]=?)? *(?:0|[1-9][0-9]*)(?:\\.(?:[xX*](?:\\.[xX*])?|(?:0|[1-9][0-9]*)(?:\\.(?:[xX*]|(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?))?))? *(?:, *(?:[~^=]|[<>]=?)? *(?:0|[1-9][0-9]*)(?:\\.(?:[xX*](?:\\.[xX*])?|(?:0|[1-9][0-9]*)(?:\\.(?:[xX*]|(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?))?))? *){0,31}) *|#[^@]+)?$"
+        },
+        {
+          "pattern": "^file:",
+          "allOf": [
+            {
+              "not": {
+                "pattern": "^file:(?:\\./)*(?:/|[A-Za-z]:)"
+              }
+            },
+            {
+              "pattern": "^file:[^\\\\\\u0000-\\u001f\\u007f-\\u009f]+$"
+            }
+          ]
+        }
+      ]
+    },
+    "pakDependency": {
+      "type": "object",
+      "properties": {
+        "pak": {
+          "$ref": "#/$defs/source"
+        },
+        "profile": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "pak"
+      ],
+      "additionalProperties": true,
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "path"
+            ]
+          },
+          {
+            "required": [
+              "version"
+            ]
+          },
+          {
+            "required": [
+              "git"
+            ]
+          },
+          {
+            "required": [
+              "rev"
+            ]
+          }
+        ]
+      }
+    },
+    "pathDependency": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "version": {
+          "$ref": "#/$defs/requirement"
+        },
+        "git": {
+          "$ref": "#/$defs/text"
+        },
+        "rev": {
+          "$ref": "#/$defs/text"
+        },
+        "profile": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": true,
+      "not": {
+        "required": [
+          "pak"
+        ]
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/packageName"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/requirement"
+          },
+          {
+            "type": "object",
+            "not": {
+              "required": [
+                "profile"
+              ]
+            },
+            "anyOf": [
+              {
+                "$ref": "#/$defs/pakDependency"
+              },
+              {
+                "$ref": "#/$defs/pathDependency"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "patternProperties": {
+        "^@(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|clock\\$|conin\\$|conout\\$)(?:/|@|$))(?![a-z0-9-]*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?/(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|clock\\$|conin\\$|conout\\$)(?:/|@|$))(?![a-z0-9-]*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/requirement"
+            },
+            {
+              "$ref": "#/$defs/pakDependency"
+            },
+            {
+              "$ref": "#/$defs/pathDependency"
+            }
+          ]
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/pakDependency"
+      }
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "properties": {
+            "use": {
+              "maxItems": 0
+            }
+          }
+        },
+        {
+          "required": [
+            "dependencies"
+          ],
+          "properties": {
+            "dependencies": {
+              "minProperties": 1
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
