@@ -273,7 +273,7 @@ fn the_newest_version_a_requirement_accepts_is_chosen() {
     )
     .expect("libnes 0.2 exists");
     assert_eq!(chosen(&choice), ["@manybyte/libnes 0.2.1"]);
-    assert!(choice.warnings.is_empty());
+    assert_eq!(choice.warnings.len(), 0);
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn a_locked_version_is_kept_while_its_requirement_still_accepts_it() {
     )
     .expect("0.2.0 still fits");
     assert_eq!(chosen(&kept), ["@manybyte/libnes 0.2.0"]);
-    assert!(kept.warnings.is_empty());
+    assert_eq!(kept.warnings.len(), 0);
 
     let moved = run(
         r#"{ "pak": 1, "dependencies": { "@manybyte/libnes": "0.1" } }"#,
@@ -814,7 +814,7 @@ fn every_version_pak_lock_pins_is_kept_even_once_yanked() {
         )
         .expect("the pinned version fits");
         assert_eq!(chosen(&choice), [format!("@manybyte/libnes {kept}")]);
-        assert!(choice.warnings.is_empty());
+        assert_eq!(choice.warnings.len(), 0);
     }
 }
 
@@ -905,7 +905,7 @@ fn a_dependency_wanting_a_package_from_another_source_than_use_lists_takes_the_l
             chosen(&choice),
             ["@manybyte/libnes 0.2.0", "@manybyte/libgfx 0.1.0"]
         );
-        assert!(choice.warnings.is_empty());
+        assert_eq!(choice.warnings.len(), 0);
     }
 }
 
@@ -926,7 +926,7 @@ fn a_version_pak_lock_pins_that_its_source_no_longer_lists_is_not_tried() {
     )
     .expect("0.2.1 is tagged");
     assert_eq!(chosen(&choice), ["@manybyte/libnes 0.2.1"]);
-    assert!(choice.warnings.is_empty());
+    assert_eq!(choice.warnings.len(), 0);
 }
 
 #[test]
@@ -938,7 +938,7 @@ fn a_yanked_version_pak_lock_does_not_pin_is_skipped() {
     )
     .expect("0.2.0 is not yanked");
     assert_eq!(chosen(&choice), ["@manybyte/libnes 0.2.0"]);
-    assert!(choice.warnings.is_empty());
+    assert_eq!(choice.warnings.len(), 0);
 }
 
 #[test]
@@ -1014,7 +1014,7 @@ fn a_version_that_requires_another_version_of_itself_gives_way_to_one_that_fits(
     )
     .expect("1.0.0 requires only itself");
     assert_eq!(chosen(&choice), ["@t/a 1.0.0"]);
-    assert!(choice.warnings.is_empty());
+    assert_eq!(choice.warnings.len(), 0);
 }
 
 #[test]
@@ -1384,7 +1384,7 @@ fn an_override_keeps_candidates_aliases_and_checks_their_written_requirements() 
         keys(&choice),
         ["a github:acme/fix 2.0.0", "b github:acme/fix 2.0.0"]
     );
-    assert!(choice.beside.is_empty());
+    assert_eq!(choice.beside.len(), 0);
     assert_eq!(
         project.allow_conflicts,
         [PackageName::parse("@acme/fix").unwrap()]

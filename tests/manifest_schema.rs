@@ -422,7 +422,7 @@ fn schema_limitations_are_explicit_and_reader_checked() {
         ),
     ];
     for (rule, reason, text) in cannot_check {
-        assert!(!reason.is_empty());
+        assert_ne!(reason, "");
         reader_rejects(text, rule);
         if let Ok(value) = serde_json::from_str::<Value>(text) {
             assert!(

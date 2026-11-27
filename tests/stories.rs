@@ -368,8 +368,8 @@ fn accepted_conflicts_persist_for_candidates_add_update_and_remove() {
     assert!(sandbox.join(".paks/@manybyte/libnes@0.1.4").is_dir());
     assert!(sandbox.join(".paks/@manybyte/libnes@0.2.1").is_dir());
     assert_eq!(
-        fs::read_link(sandbox.join(".paks/@manybyte/libnes")).unwrap(),
-        PathBuf::from("libnes@0.2.1/inc")
+        fs::canonicalize(sandbox.join(".paks/@manybyte/libnes")).unwrap(),
+        fs::canonicalize(sandbox.join(".paks/@manybyte/libnes@0.2.1/inc")).unwrap()
     );
     for command in [
         "pak install",
@@ -644,6 +644,7 @@ fn parse(text: &str) -> Vec<Block> {
 }
 
 fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("fixture folder created");
     for entry in fs::read_dir(from).unwrap_or_else(|_| panic!("fixture {} exists", from.display()))
     {
         let entry = entry.expect("readable entry");
@@ -718,6 +719,18 @@ fn folders_at_depth(folder: &Path, depth: usize) -> Vec<PathBuf> {
 }
 
 fn shell(sandbox: &Path, cwd: &Path, command: &str) -> (i32, String) {
+    #[cfg(windows)]
+    if let Some(path) = command.strip_prefix("readlink ") {
+        let link = cwd.join(path);
+        let target = fs::read_link(&link).expect("link readable");
+        let relative = target
+            .strip_prefix(link.parent().unwrap())
+            .unwrap_or(&target);
+        return (
+            0,
+            format!("{}\n", relative.display().to_string().replace('\\', "/")),
+        );
+    }
     let pak = Path::new(env!("CARGO_BIN_EXE_pak"));
     let path = format!(
         "{}:{}",
@@ -736,6 +749,7 @@ fn shell(sandbox: &Path, cwd: &Path, command: &str) -> (i32, String) {
         .env("PAK_TEST_GITHUB", sandbox.join("github"))
         .env("NO_COLOR", "1")
         .env("LC_ALL", "C")
+        .env("MSYS", "winsymlinks:nativestrict")
         .output()
         .expect("sh runs");
     (
