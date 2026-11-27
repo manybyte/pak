@@ -50,8 +50,8 @@ cd "$(dirname "$0")/.."
 # Bumping major zeros minor+patch. Bumping minor zeros patch.
 #
 # The source of truth is `[workspace.package] version` in Cargo.toml; every crate
-# takes it with `version.workspace = true`. The `pak-core` entry under
-# `[workspace.dependencies]` names the same version, so it moves with it, and
+# takes it with `version.workspace = true`. The `pak-core` and `pak-remote` entries
+# under `[workspace.dependencies]` name the same version, so they move with it, and
 # Cargo.lock is refreshed for the workspace's own crates only.
 
 current() {
@@ -65,7 +65,7 @@ apply_version() {
   old=$(current)
   sed -i.bak \
     -e "/^\[workspace.package\]/,/^\[/ s/^version = \"${old}\"/version = \"${ver}\"/" \
-    -e "s/^\(pak-core = {.*version = \"\)${old}\"/\1${ver}\"/" \
+    -e "s/^\(pak-[a-z]* = {.*version = \"\)${old}\"/\1${ver}\"/" \
     Cargo.toml && rm Cargo.toml.bak
   if [[ "$(current)" != "$ver" ]]; then
     echo "Could not set the version in Cargo.toml" >&2
