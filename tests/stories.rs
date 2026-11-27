@@ -723,9 +723,7 @@ fn shell(sandbox: &Path, cwd: &Path, command: &str) -> (i32, String) {
     if let Some(path) = command.strip_prefix("readlink ") {
         let link = cwd.join(path);
         let target = fs::read_link(&link).expect("link readable");
-        let relative = target
-            .strip_prefix(link.parent().unwrap())
-            .unwrap_or(&target);
+        let relative = link_target_for_story(&link, &target);
         return (
             0,
             format!("{}\n", relative.display().to_string().replace('\\', "/")),
@@ -756,6 +754,40 @@ fn shell(sandbox: &Path, cwd: &Path, command: &str) -> (i32, String) {
         output.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&output.stdout).into_owned(),
     )
+}
+
+#[cfg(any(windows, test))]
+fn link_target_for_story(link: &Path, target: &Path) -> PathBuf {
+    if target.is_absolute() {
+        if let (Ok(parent), Ok(target)) = (
+            fs::canonicalize(link.parent().unwrap()),
+            fs::canonicalize(target),
+        ) {
+            if let Ok(relative) = target.strip_prefix(parent) {
+                return relative.to_path_buf();
+            }
+        }
+    }
+    target.to_path_buf()
+}
+
+#[test]
+fn absolute_link_target_is_relative_to_the_resolved_parent() {
+    let root = std::env::temp_dir().join(format!("pak-link-target-{}", std::process::id()));
+    let parent = root.join("project/.paks/@manybyte");
+    fs::create_dir_all(parent.join("libnes@0.2.1/inc")).unwrap();
+    fs::create_dir_all(root.join("old")).unwrap();
+    let link = root.join("old/../project/.paks/@manybyte/libnes");
+    let target = parent.join("libnes@0.2.1/inc");
+    assert_eq!(
+        link_target_for_story(&link, &target),
+        PathBuf::from("libnes@0.2.1/inc")
+    );
+    assert_eq!(
+        link_target_for_story(&link, &root.join("old")),
+        root.join("old")
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn run_console(sandbox: &Path, cwd: &mut PathBuf, session: &str) {
