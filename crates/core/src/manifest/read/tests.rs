@@ -181,7 +181,7 @@ fn consumer_only_manifest_parses_without_identity() {
             profile: None,
         }]
     );
-    assert!(parsed.warnings.is_empty());
+    assert_eq!(parsed.warnings.len(), 0);
     assert!(parse(r#"{ "pak": 1 }"#).is_ok());
 }
 
@@ -368,7 +368,7 @@ fn files_entries_parse_as_strings_objects_and_alternatives() {
             ]),
         ])
     );
-    assert!(parsed.warnings.is_empty());
+    assert_eq!(parsed.warnings.len(), 0);
 }
 
 #[test]
@@ -771,7 +771,7 @@ fn other_fields_parse_with_their_stated_types() {
     );
     assert_eq!(manifest.homepage.as_deref(), Some("https://example.com"));
     assert_eq!(manifest.readme.as_deref(), Some("README.md"));
-    assert!(parsed.warnings.is_empty());
+    assert_eq!(parsed.warnings.len(), 0);
 }
 
 #[test]
@@ -922,7 +922,7 @@ fn spec_examples_parse() {
           }
         }"#,
     );
-    assert!(libnes.warnings.is_empty());
+    assert_eq!(libnes.warnings.len(), 0);
     assert_eq!(libnes.manifest.profiles.len(), 6);
 
     let project = read(
@@ -935,7 +935,7 @@ fn spec_examples_parse() {
           }
         }"#,
     );
-    assert!(project.warnings.is_empty());
+    assert_eq!(project.warnings.len(), 0);
     assert_eq!(project.manifest.dependencies.len(), 2);
 }
 

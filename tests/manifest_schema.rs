@@ -71,6 +71,7 @@ fn schema_accepts_story_and_example_manifests_and_rejects_invalid_shapes() {
                 let Some((header, body)) = block.split_once('\n') else {
                     continue;
                 };
+                let header = header.trim_end_matches('\r');
                 if header.starts_with("json ") && header.ends_with(".pak.json") {
                     check_manifest(&schema, body, &format!("{}: {header}", path.display()));
                     count += 1;
@@ -421,7 +422,7 @@ fn schema_limitations_are_explicit_and_reader_checked() {
         ),
     ];
     for (rule, reason, text) in cannot_check {
-        assert!(!reason.is_empty());
+        assert_ne!(reason, "");
         reader_rejects(text, rule);
         if let Ok(value) = serde_json::from_str::<Value>(text) {
             assert!(
