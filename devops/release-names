@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Abhishek Mallepalli
+# SPDX-FileCopyrightText: 2026 Shawn Bullock
+# SPDX-License-Identifier: MIT
+#
+# Origin:         https://github.com/manybyte/pak
+#
+# Author:         Abhishek Mallepalli (@noisethanks),
+#                   via https://github.com/manybyte/pak
+# Co-author:      Shawn Bullock (@shawnthehumble),
+#                   via https://github.com/manybyte/pak
+#
+# Copyright (c) 2026 Abhishek Mallepalli
+# Copyright (c) 2026 Shawn Bullock
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to
+# deal in the Software without restriction, including without limitation the
+# rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+# sell copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+# FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+# IN THE SOFTWARE.
+
+set -euo pipefail
+
+# devops/release-names — give a release's downloads plain names.
+#
+#   devops/release-names v0.1.1
+#
+# dist names each download after its Rust target (pak-aarch64-apple-darwin.tar.xz).
+# This renames them to pak-<version>-<os>-<cpu> (pak-0.1.1-macos-arm64.tar.xz),
+# along with their .sha256 files, and rewrites the names inside sha256.sum, the
+# release notes and both install scripts so the links and one-line installs keep
+# working. The scripts carry each download's checksum inside them, so only the
+# names change.
+#
+# The release workflow runs it after each release (dist-workspace.toml,
+# post-announce-jobs). Running it again on a release already renamed does
+# nothing. Needs gh, logged in with write access to the repo.
+
+TAG="${1:?usage: devops/release-names <tag>, e.g. v0.1.1}"
+VERSION="${TAG#v}"
+REPO="${GITHUB_REPOSITORY:-manybyte/pak}"
+
+plain_name() {
+  case "$1" in
+    aarch64-apple-darwin)      echo "macos-arm64" ;;
+    x86_64-apple-darwin)       echo "macos-x64" ;;
+    aarch64-unknown-linux-gnu) echo "linux-arm64" ;;
+    x86_64-unknown-linux-gnu)  echo "linux-x64" ;;
+    x86_64-pc-windows-msvc)    echo "windows-x64" ;;
+    *) echo "No plain name for $1: add it to devops/release-names" >&2; exit 1 ;;
+  esac
+}
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+assets="$(gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name')"
+
+# old name → new name, for each download dist made
+renames=()
+for name in $assets; do
+  case "$name" in *.sha256|"pak-${VERSION}-"*) continue ;; esac
+  for ext in .tar.xz .zip; do
+    target="${name#pak-}"; target="${target%"$ext"}"
+    if [[ "$name" == pak-*"$ext" && "$target" != "$name" && "$target" == *-*-* ]]; then
+      renames+=("$name pak-${VERSION}-$(plain_name "$target")${ext}")
+    fi
+  done
+done
+
+if [[ ${#renames[@]} -eq 0 ]]; then
+  echo "$TAG: downloads already have plain names"
+  exit 0
+fi
+
+asset_id() {
+  gh api "repos/$REPO/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$1\") | .id"
+}
+
+# Rewrite the names inside the install scripts, the Homebrew formula and
+# sha256.sum, then replace them.
+for file in pak-installer.sh pak-installer.ps1 pak.rb sha256.sum; do
+  grep -qx "$file" <<<"$assets" || continue
+  gh release download "$TAG" -R "$REPO" -p "$file" -D "$WORK" --clobber
+  for pair in "${renames[@]}"; do
+    old="${pair% *}"; new="${pair#* }"
+    sed -i.bak "s/${old//./\\.}/${new}/g" "$WORK/$file" && rm "$WORK/$file.bak"
+  done
+  gh release upload "$TAG" -R "$REPO" "$WORK/$file" --clobber
+done
+
+# The release notes' download table links each file by name.
+gh release view "$TAG" -R "$REPO" --json body --jq .body > "$WORK/notes.md"
+for pair in "${renames[@]}"; do
+  old="${pair% *}"; new="${pair#* }"
+  sed -i.bak "s/${old//./\\.}/${new}/g" "$WORK/notes.md" && rm "$WORK/notes.md.bak"
+done
+gh release edit "$TAG" -R "$REPO" --notes-file "$WORK/notes.md" >/dev/null
+
+for pair in "${renames[@]}"; do
+  old="${pair% *}"; new="${pair#* }"
+  # the download itself: renamed in place
+  gh api -X PATCH "repos/$REPO/releases/assets/$(asset_id "$old")" -f name="$new" >/dev/null
+  # its checksum file: names the download inside, so rewritten and re-uploaded
+  if grep -qx "$old.sha256" <<<"$assets"; then
+    gh release download "$TAG" -R "$REPO" -p "$old.sha256" -D "$WORK" --clobber
+    sed "s/${old//./\\.}/${new}/" "$WORK/$old.sha256" > "$WORK/$new.sha256"
+    gh release upload "$TAG" -R "$REPO" "$WORK/$new.sha256" --clobber
+    gh api -X DELETE "repos/$REPO/releases/assets/$(asset_id "$old.sha256")"
+  fi
+  echo "$old → $new"
+done
+
+# The renamed formula goes to the Homebrew tap, so `brew install` and
+# `brew upgrade` get this release. Skipped without a token (a run by hand).
+TAP="manybyte/homebrew-tap"
+if [[ -n "${HOMEBREW_TAP_TOKEN:-}" && -f "$WORK/pak.rb" ]]; then
+  git clone -q "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP}.git" "$WORK/tap"
+  mkdir -p "$WORK/tap/Formula"
+  cp "$WORK/pak.rb" "$WORK/tap/Formula/pak.rb"
+  git -C "$WORK/tap" add Formula/pak.rb
+  git -C "$WORK/tap" \
+    -c user.name="github-actions[bot]" \
+    -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+    commit -q -m "pak ${VERSION}"
+  git -C "$WORK/tap" push -q
+  echo "Homebrew: ${TAP} now has pak ${VERSION}"
+fi
