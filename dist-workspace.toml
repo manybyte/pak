@@ -8,10 +8,18 @@ cargo-dist-version = "0.34.0"
 # CI backends to support
 ci = "github"
 # The installers to generate for each app
-installers = ["shell", "powershell"]
+installers = ["shell", "powershell", "homebrew"]
+# Homebrew tap the formula goes to; devops/release-names pushes it there
+# after renaming, so the formula points at the plain download names
+tap = "manybyte/homebrew-tap"
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 # Path that installers should place binaries in
 install-path = "CARGO_HOME"
 # Whether to install an updater program
 install-updater = false
+# Gives the downloads plain names once the release is up
+post-announce-jobs = ["./release-names"]
+# dist 0.34 writes the release-names job as "uses: $/..." instead of
+# "uses: ./...", so release.yml carries that one line fixed by hand.
+allow-dirty = ["ci"]
