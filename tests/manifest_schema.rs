@@ -894,15 +894,12 @@ fn sequence(input: &mut Peekable<Chars<'_>>) -> Expression {
                 Expression::Class(ranges, negative)
             }
             '(' => {
-                let negative = if input.next_if_eq(&'?').is_some() {
-                    match input.next().unwrap() {
+                let negative = input.next_if_eq(&'?').is_some()
+                    && match input.next().unwrap() {
                         ':' => false,
                         '!' => true,
                         other => panic!("unsupported group {other}"),
-                    }
-                } else {
-                    false
-                };
+                    };
                 let nested = expression(input);
                 assert_eq!(input.next(), Some(')'));
                 if negative {
