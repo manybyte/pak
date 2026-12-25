@@ -233,7 +233,7 @@ fn github_entries(
         let contents = if entry.mode == 0o040_000 {
             Contents::Folder
         } else {
-            let bytes = reader.file(repo, &commit, &entry.path)?.ok_or_else(|| {
+            let bytes = reader.entry(repo, &commit, &entry)?.ok_or_else(|| {
                 Failure::new(Message::new(Id::NotFound).with("path", format!("{source}: {inside}")))
             })?;
             total += bytes.len() as u64;

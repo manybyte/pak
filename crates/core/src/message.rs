@@ -113,7 +113,7 @@ ids! {
     AllowConflict, UnusedOverride, RemoveOverride, PointOverride, IgnoredOverrides, OverrideProfile, OverrideName,
     GithubCheckUser, GithubPasswordRefused, GithubEnterToken,
     GithubConnection, CheckConnection, GithubCheckName, GithubCheckNameSignIn, GithubCheckToken,
-    GithubUnauthorized, GithubReplaceToken, GithubRateLimited, GithubSetToken,
+    GithubUnauthorized, GithubReplaceToken, GithubRateLimited, GithubSetToken, GithubLimitSignIn,
     GithubWait, GithubNoAccess, GithubNoAccessSignIn, GithubNoAccessToken, GithubStatus, GithubTryLater, GithubNotFound, GithubInvalidRefs, GithubMissingFile, GithubPack,
     TagMustMatch, GithubOwner, GithubAddedBranch, GithubUpdated, GithubBranch, GithubLocked,
     GithubChanged, GithubArchiveMismatch,

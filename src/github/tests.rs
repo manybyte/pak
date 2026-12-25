@@ -117,3 +117,46 @@ fn a_private_repo_without_a_login_names_the_hosts_sign_in_step() {
         )
     );
 }
+
+#[test]
+fn the_hourly_limit_in_the_browser_names_the_hosts_sign_in_step() {
+    let reader = Reader {
+        root: None,
+        authentication: RefCell::new(Authentication {
+            client: Client::new(GITHUB, API, RAW, None),
+            credentials: None,
+            sign_in: Some("sign in with the editor's GitHub login".to_owned()),
+            asked_git: true,
+            approved: false,
+            public: BTreeSet::new(),
+        }),
+        token_name: None,
+    };
+    let repo = GithubRepo::parse("manybyte/libnes").unwrap();
+    let failure = reader.failure(&repo, "github:manybyte/libnes", &Error::RateLimited);
+    assert_eq!(
+        (
+            failure.errors()[0].to_string(),
+            failure.next_step().expect("a next step").to_string(),
+        ),
+        (
+            "GitHub is limiting requests from this machine".to_owned(),
+            "sign in with the editor's GitHub login, then run the command again".to_owned(),
+        )
+    );
+
+    // The step above is known only once the browser's host was asked for a login.
+    let limited: Result<Option<()>, Error> = Err(Error::RateLimited);
+    for is_public in [false, true] {
+        assert!(wants_login(&limited, is_public, true));
+        assert!(!wants_login(&limited, is_public, false));
+    }
+    assert_eq!(
+        limit_step(None, false, true).to_string(),
+        "wait a few minutes, then run the command again"
+    );
+    assert_eq!(
+        limit_step(None, false, false).to_string(),
+        "set GITHUB_TOKEN to a GitHub token, then run the command again"
+    );
+}

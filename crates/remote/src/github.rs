@@ -32,6 +32,10 @@
 
 //! GitHub repository advertisements, commit lookup and bounded file downloads.
 
+#[cfg(any(target_os = "wasi", test))]
+use std::cell::RefCell;
+#[cfg(any(target_os = "wasi", test))]
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Read};
 #[cfg(not(target_os = "wasi"))]
@@ -47,6 +51,8 @@ use pak_core::tags::Refs;
 #[cfg(target_os = "wasi")]
 use crate::host::{self, Answer};
 
+#[cfg(any(target_os = "wasi", test))]
+mod browser;
 #[cfg(test)]
 mod tests;
 
@@ -110,6 +116,14 @@ impl std::error::Error for Error {}
 pub struct Client {
     #[cfg(not(target_os = "wasi"))]
     agent: ureq::Agent,
+    #[cfg(any(target_os = "wasi", test))]
+    known: RefCell<BTreeMap<GithubRepo, Refs>>,
+    #[cfg(any(target_os = "wasi", test))]
+    files: RefCell<BTreeMap<String, Vec<u8>>>,
+    #[cfg_attr(
+        target_os = "wasi",
+        expect(dead_code, reason = "a web page may not call github.com")
+    )]
     github: String,
     api: String,
     raw: String,
@@ -124,6 +138,8 @@ pub struct Entry {
     pub path: ArchivePath,
     /// `040000`, `100644`, `100755` or `120000`.
     pub mode: u32,
+    /// The entry's Git object ID, when GitHub listed it.
+    pub id: Option<String>,
 }
 
 impl fmt::Debug for Client {
@@ -146,6 +162,10 @@ impl Client {
                     .user_agent(concat!("pak/", env!("CARGO_PKG_VERSION")))
                     .build(),
             ),
+            #[cfg(any(target_os = "wasi", test))]
+            known: RefCell::default(),
+            #[cfg(any(target_os = "wasi", test))]
+            files: RefCell::default(),
             github: github.trim_end_matches('/').to_owned(),
             api: api.trim_end_matches('/').to_owned(),
             raw: raw.trim_end_matches('/').to_owned(),
@@ -172,17 +192,40 @@ impl Client {
         authorization(uri, self.token.as_deref(), &self.username)
     }
 
-    /// Reads the default branch, branches and peeled tags in one Git request.
+    /// Reads the default branch, branches and peeled tags.
     ///
     /// # Errors
-    /// Returns a transport, HTTP, size or advertisement error.
+    /// Returns a transport, HTTP, size or malformed response error.
     pub fn refs(&self, repo: &GithubRepo) -> Result<Refs, Error> {
-        let response = self.request(&format!(
-            "{}/{repo}.git/info/refs?service=git-upload-pack",
-            self.github
-        ))?;
-        let bytes = capped(response, 16 * 1024 * 1024)?;
-        advertisement(&bytes)
+        #[cfg(target_os = "wasi")]
+        {
+            self.browser().refs(repo)
+        }
+        #[cfg(not(target_os = "wasi"))]
+        {
+            let response = self.request(&format!(
+                "{}/{repo}.git/info/refs?service=git-upload-pack",
+                self.github
+            ))?;
+            let bytes = capped(response, 16 * 1024 * 1024)?;
+            advertisement(&bytes)
+        }
+    }
+
+    /// Checks that this client can read the repository, in one request.
+    ///
+    /// # Errors
+    /// Returns [`Error::NotFound`], [`Error::Unauthorized`] or [`Error::Forbidden`] when it can't,
+    /// and a transport, HTTP, size or malformed response error.
+    pub fn visible(&self, repo: &GithubRepo) -> Result<(), Error> {
+        #[cfg(target_os = "wasi")]
+        {
+            self.browser().visible(repo)
+        }
+        #[cfg(not(target_os = "wasi"))]
+        {
+            self.refs(repo).map(drop)
+        }
     }
 
     /// Resolves a commit prefix, returning `None` when GitHub cannot find it.
@@ -190,14 +233,21 @@ impl Client {
     /// # Errors
     /// Returns a transport, HTTP, size or commit response error.
     pub fn commit(&self, repo: &GithubRepo, revision: &str) -> Result<Option<String>, Error> {
-        let url = format!("{}/repos/{repo}/commits/{}", self.api, path_url(revision));
-        let response = match self.request(&url) {
-            Ok(response) => response,
-            Err(Error::NotFound) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let bytes = capped(response, 1024 * 1024)?;
-        commit_sha(&bytes, revision).map(Some)
+        #[cfg(target_os = "wasi")]
+        {
+            self.browser().commit(repo, revision)
+        }
+        #[cfg(not(target_os = "wasi"))]
+        {
+            let url = format!("{}/repos/{repo}/commits/{}", self.api, path_url(revision));
+            let response = match self.request(&url) {
+                Ok(response) => response,
+                Err(Error::NotFound) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let bytes = capped(response, 1024 * 1024)?;
+            commit_sha(&bytes, revision).map(Some)
+        }
     }
 
     /// Downloads one file with a byte cap, returning `None` for a missing file.
@@ -214,13 +264,42 @@ impl Client {
         if !full_commit(commit) {
             return Err(Error::InvalidResponse);
         }
-        let url = format!("{}/{repo}/{commit}/{}", self.raw, path_url(path.as_str()));
-        let response = match self.request(&url) {
-            Ok(response) => response,
-            Err(Error::NotFound) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        capped(response, limit).map(Some)
+        #[cfg(target_os = "wasi")]
+        {
+            self.browser().file(repo, commit, path, limit)
+        }
+        #[cfg(not(target_os = "wasi"))]
+        {
+            let url = format!("{}/{repo}/{commit}/{}", self.raw, path_url(path.as_str()));
+            let response = match self.request(&url) {
+                Ok(response) => response,
+                Err(Error::NotFound) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            capped(response, limit).map(Some)
+        }
+    }
+
+    /// Downloads one file [`Client::tree`] listed at the same commit; a link reads as its target
+    /// path.
+    ///
+    /// # Errors
+    /// Returns a transport, HTTP or size error.
+    pub fn entry(
+        &self,
+        repo: &GithubRepo,
+        commit: &str,
+        entry: &Entry,
+        limit: u64,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        #[cfg(target_os = "wasi")]
+        {
+            self.browser().entry(repo, commit, entry, limit)
+        }
+        #[cfg(not(target_os = "wasi"))]
+        {
+            self.file(repo, commit, &entry.path, limit)
+        }
     }
 
     /// Lists the complete tree at a commit, refusing truncated or unsafe listings.
@@ -231,10 +310,17 @@ impl Client {
         if !full_commit(commit) {
             return Err(Error::InvalidResponse);
         }
-        let url = format!("{}/repos/{repo}/git/trees/{commit}?recursive=1", self.api);
-        let response = self.request(&url)?;
-        let bytes = capped(response, 16 * 1024 * 1024)?;
-        tree_entries(&bytes)
+        #[cfg(target_os = "wasi")]
+        {
+            self.browser().tree(repo, commit)
+        }
+        #[cfg(not(target_os = "wasi"))]
+        {
+            let url = format!("{}/repos/{repo}/git/trees/{commit}?recursive=1", self.api);
+            let response = self.request(&url)?;
+            let bytes = capped(response, 16 * 1024 * 1024)?;
+            tree_entries(&bytes)
+        }
     }
 
     #[cfg(not(target_os = "wasi"))]
@@ -249,22 +335,15 @@ impl Client {
         Ok(response.into_body().into_reader())
     }
 
-    /// The program running pak makes the request: the URL on the first line, then the
-    /// `authorization` header when there is one.
+    /// The program running pak makes each request.
     #[cfg(target_os = "wasi")]
-    fn request(&self, url: &str) -> Result<impl Read + use<>, Error> {
-        let uri: Uri = url.parse().map_err(|_| Error::InvalidResponse)?;
-        let mut request = format!("{url}\n");
-        if let Some(value) = self.authorization(&uri) {
-            request = format!("{request}authorization: {value}\n");
-        }
-        let payload = match host::call("get", request.as_bytes()).map_err(Error::Connection)? {
-            Answer::Refused(line) => return Err(Error::Refused(line)),
-            Answer::Done(payload) => payload,
-        };
-        let (code, headers, body) = host_response(&payload)?;
-        status(code, &headers)?;
-        Ok(io::Cursor::new(body))
+    fn browser(&self) -> browser::Browser<'_, impl Fn(&str) -> Result<Vec<u8>, Error> + use<>> {
+        browser::Browser::new(self, |request: &str| {
+            match host::call("get", request.as_bytes()).map_err(Error::Connection)? {
+                Answer::Refused(line) => Err(Error::Refused(line)),
+                Answer::Done(payload) => Ok(payload),
+            }
+        })
     }
 }
 
@@ -323,11 +402,17 @@ fn tree_entries(bytes: &[u8]) -> Result<Vec<Entry>, Error> {
                 ("blob", "120000") => 0o120_000,
                 _ => return Err(Error::InvalidResponse),
             };
-            Ok(Entry { path, mode })
+            let id = text("sha").ok().filter(|id| full_commit(id));
+            Ok(Entry {
+                path,
+                mode,
+                id: id.map(str::to_owned),
+            })
         })
         .collect()
 }
 
+#[cfg(any(not(target_os = "wasi"), test))]
 fn advertisement(mut bytes: &[u8]) -> Result<Refs, Error> {
     let mut refs = Refs::default();
     let mut peeled = std::collections::BTreeMap::new();

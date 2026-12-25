@@ -30,8 +30,10 @@
 // FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 // IN THE SOFTWARE.
 
+use std::cell::RefCell;
 use std::io::{Cursor, ErrorKind};
 
+use super::browser::Browser;
 use super::*;
 
 const ADVERTISEMENT: &[u8] = concat!(
@@ -230,4 +232,314 @@ fn host_responses_read_as_status_headers_and_body() {
     for broken in [&b"200\nbody"[..], b"ok\n\n", b"200\nno colon\n\n"] {
         assert!(matches!(host_response(broken), Err(Error::InvalidResponse)));
     }
+}
+
+const HEAD: &str = "98e8ff1da1a89f93d1397a24d7413ed15421c139";
+const LINK: &str = "513bc0bea80652bcd4583ea0071b5cb96d172fa0";
+const REPOSITORY: &[u8] = include_bytes!("fixtures/is-number-repository.json");
+const TAGS: &[u8] = include_bytes!("fixtures/is-number-tags.json");
+const BRANCHES: &[u8] = include_bytes!("fixtures/is-number-branches.json");
+const MANY_TAGS: [&[u8]; 2] = [
+    include_bytes!("fixtures/anyhow-tags-page-1.json"),
+    include_bytes!("fixtures/anyhow-tags-page-2.json"),
+];
+
+/// A program running pak that has the given answers and finds nothing else, and keeps what it
+/// was asked.
+struct Host<'a> {
+    answers: Vec<(&'a str, &'a [u8])>,
+    asked: RefCell<Vec<String>>,
+}
+
+impl<'a> Host<'a> {
+    fn new(answers: Vec<(&'a str, &'a [u8])>) -> Self {
+        Self {
+            answers,
+            asked: RefCell::default(),
+        }
+    }
+
+    fn get(&self, request: &str) -> Vec<u8> {
+        self.asked.borrow_mut().push(request.to_owned());
+        let (url, _) = request.split_once('\n').expect("a request has a URL line");
+        let answer = self.answers.iter().find(|(known, _)| *known == url);
+        answer.map_or_else(not_found, |(_, body)| ok(body))
+    }
+
+    fn refs(&self, name: &str) -> Result<Refs, Error> {
+        let client = page(None);
+        Browser::new(&client, |request: &str| Ok(self.get(request))).refs(&repo(name))
+    }
+}
+
+fn ok(body: &[u8]) -> Vec<u8> {
+    [b"200\n\n", body].concat()
+}
+
+fn not_found() -> Vec<u8> {
+    let body = include_bytes!("fixtures/file-not-found.json");
+    [b"404\n\n", body.as_slice()].concat()
+}
+
+fn page(token: Option<&str>) -> Client {
+    Client::new(
+        "https://github.com",
+        "https://api.github.com",
+        "https://raw.githubusercontent.com",
+        token.map(str::to_owned),
+    )
+}
+
+fn repo(name: &str) -> GithubRepo {
+    GithubRepo::parse(name).unwrap()
+}
+
+fn is_number<'a>(repository: &'a [u8], tags: &'a [u8], branches: &'a [u8]) -> Host<'a> {
+    Host::new(vec![
+        (
+            "https://api.github.com/repos/jonschlinkert/is-number",
+            repository,
+        ),
+        (
+            "https://api.github.com/repos/jonschlinkert/is-number/tags?per_page=100&page=1",
+            tags,
+        ),
+        (
+            "https://api.github.com/repos/jonschlinkert/is-number/branches?per_page=100&page=1",
+            branches,
+        ),
+    ])
+}
+
+/// A repo whose tags fill one page and start another.
+fn anyhow(last: &[u8]) -> Host<'_> {
+    Host::new(vec![
+        (
+            "https://api.github.com/repos/dtolnay/anyhow",
+            // Only the tags matter here, so any repo's default branch and branches do.
+            REPOSITORY,
+        ),
+        (
+            "https://api.github.com/repos/dtolnay/anyhow/tags?per_page=100&page=1",
+            MANY_TAGS[0],
+        ),
+        (
+            "https://api.github.com/repos/dtolnay/anyhow/tags?per_page=100&page=2",
+            last,
+        ),
+        (
+            "https://api.github.com/repos/dtolnay/anyhow/branches?per_page=100&page=1",
+            BRANCHES,
+        ),
+    ])
+}
+
+#[test]
+fn the_api_and_git_answers_for_a_repo_read_into_the_same_refs() {
+    let git = advertisement(include_bytes!("fixtures/is-number-info-refs")).unwrap();
+    let api = is_number(REPOSITORY, TAGS, BRANCHES).refs("jonschlinkert/is-number");
+    let api = api.unwrap_or_default();
+    assert_eq!(api.default_branch, "master");
+    assert_eq!(api.branches.get("master").map(String::as_str), Some(HEAD));
+    assert_eq!(api.tags.get("7.0.0").map(String::as_str), Some(HEAD));
+    assert_eq!(
+        api.tags.get("1.0.0").map(String::as_str),
+        Some("3183207ab31bb09c65ad8999c39090a3c0530526"),
+        "an annotated tag reads as its commit"
+    );
+    assert_eq!(api.tags.len(), 11);
+    assert_eq!(
+        (api.default_branch, api.branches, api.tags),
+        (git.default_branch, git.branches, git.tags)
+    );
+}
+
+#[test]
+fn a_repo_with_more_tags_than_a_page_gives_every_tag() {
+    let host = anyhow(MANY_TAGS[1]);
+    let refs = host.refs("dtolnay/anyhow").unwrap_or_default();
+    assert_eq!(refs.tags.len(), 106);
+    for (tag, commit) in [
+        ("1.0.105", "c89c9b82b155f701a20eb4a9d3609ad09df5a62f"),
+        ("1.0.6", "89df7afd15e001fe32f62b4109c6497ad3fc1a2a"),
+        ("1.0.0", "3d65a7849c79b3faf9e731eda553cadcc98985a2"),
+    ] {
+        assert_eq!(refs.tags.get(tag).map(String::as_str), Some(commit));
+    }
+    let asked = host.asked.borrow();
+    assert!(!asked.iter().any(|request| request.contains("page=3")));
+}
+
+#[test]
+fn broken_api_answers_are_unreadable_and_never_half_read() {
+    let changed = |body: &[u8], from: &str, to: &str| {
+        let text = std::str::from_utf8(body).unwrap();
+        assert!(text.contains(from), "the saved answer has no {from}");
+        text.replace(from, to).into_bytes()
+    };
+    let lists = |body: &[u8]| {
+        let mut broken = vec![
+            changed(body, "\"name\":", "\"other\":"),
+            changed(body, "\"commit\":", "\"other\":"),
+            changed(body, "\"sha\":", "\"other\":"),
+            changed(body, HEAD, &HEAD[..39]),
+            b"{}".to_vec(),
+            b"[null]".to_vec(),
+            b"<html>".to_vec(),
+        ];
+        broken.extend((0..body.len()).map(|length| body[..length].to_vec()));
+        broken
+    };
+    let mut repositories = vec![
+        changed(REPOSITORY, "\"default_branch\":", "\"other\":"),
+        changed(
+            REPOSITORY,
+            "\"default_branch\":\"master\"",
+            "\"default_branch\":7",
+        ),
+        b"[]".to_vec(),
+        b"<html>".to_vec(),
+    ];
+    repositories.extend((0..REPOSITORY.len()).map(|length| REPOSITORY[..length].to_vec()));
+
+    let refuses = |host: &Host<'_>, name: &str, body: &[u8]| {
+        assert!(
+            matches!(host.refs(name), Err(Error::InvalidResponse)),
+            "accepted {}",
+            String::from_utf8_lossy(body)
+        );
+    };
+    let name = "jonschlinkert/is-number";
+    for body in &repositories {
+        refuses(&is_number(body, TAGS, BRANCHES), name, body);
+    }
+    for body in &lists(TAGS) {
+        refuses(&is_number(REPOSITORY, body, BRANCHES), name, body);
+    }
+    for body in &lists(BRANCHES) {
+        refuses(&is_number(REPOSITORY, TAGS, body), name, body);
+    }
+    let last = &MANY_TAGS[1][..MANY_TAGS[1].len() / 2];
+    refuses(&anyhow(last), "dtolnay/anyhow", last);
+}
+
+/// Every request the browser build can make, in the order its operations are listed here.
+fn requests(token: Option<&str>) -> Vec<String> {
+    let mut host = is_number(REPOSITORY, TAGS, BRANCHES);
+    let signed = format!(
+        "https://api.github.com/repos/jonschlinkert/is-number/contents/a%20b.pak?ref={HEAD}"
+    );
+    host.answers.push((&signed, b"x"));
+    let client = page(token);
+    let browser = Browser::new(&client, |request: &str| Ok(host.get(request)));
+    let repo = repo("jonschlinkert/is-number");
+    let path = ArchivePath::parse("a b.pak").unwrap();
+    let entry = Entry {
+        path: path.clone(),
+        mode: 0o120_000,
+        id: Some(LINK.to_owned()),
+    };
+    let _ = browser.refs(&repo);
+    // The second reading of a repo's refs in one command costs nothing.
+    let _ = browser.refs(&repo);
+    let _ = browser.visible(&repo);
+    let _ = browser.commit(&repo, "98e8ff1");
+    let _ = browser.tree(&repo, HEAD);
+    let _ = browser.file(&repo, HEAD, &path, 1);
+    // Nor does the second reading of a file, when the first counted toward the limit.
+    let _ = browser.file(&repo, HEAD, &path, 1);
+    let _ = browser.entry(&repo, HEAD, &entry, 1);
+    host.asked.take()
+}
+
+#[test]
+fn the_browser_build_requests_only_the_documented_addresses() {
+    let api = "https://api.github.com/repos/jonschlinkert/is-number";
+    let raw = "https://raw.githubusercontent.com/jonschlinkert/is-number";
+    let shared = [
+        api.to_owned(),
+        format!("{api}/tags?per_page=100&page=1"),
+        format!("{api}/branches?per_page=100&page=1"),
+        api.to_owned(),
+        format!("{api}/commits/98e8ff1"),
+        format!("{api}/git/trees/{HEAD}?recursive=1"),
+    ];
+
+    let unsigned = requests(None);
+    let download = format!("{raw}/{HEAD}/a%20b.pak\n");
+    let mut expected: Vec<_> = shared.iter().map(|url| format!("{url}\n")).collect();
+    expected.extend([download.clone(), download.clone(), download]);
+    assert_eq!(unsigned, expected);
+
+    let signed = requests(Some("secret"));
+    let login = "authorization: Bearer secret\n";
+    let bytes = "accept: application/vnd.github.raw\n";
+    let mut expected: Vec<_> = shared.iter().map(|url| format!("{url}\n{login}")).collect();
+    expected.extend([
+        format!("{api}/contents/a%20b.pak?ref={HEAD}\n{login}{bytes}"),
+        format!("{api}/git/blobs/{LINK}\n{login}{bytes}"),
+    ]);
+    assert_eq!(signed, expected);
+
+    for request in unsigned.iter().chain(&signed) {
+        let (url, _) = request.split_once('\n').unwrap();
+        let shape = url
+            .replace("jonschlinkert/is-number", "{owner}/{repo}")
+            .replace(HEAD, "{commit}")
+            .replace(LINK, "{id}")
+            .replace("98e8ff1", "{revision}")
+            .replace("a%20b.pak", "{path}")
+            .replace("&page=1", "&page={n}");
+        assert!(
+            include_str!("../host.rs").contains(&format!("`{shape}`")),
+            "{shape} is not in the documented list"
+        );
+    }
+}
+
+#[test]
+fn a_signed_download_comes_through_the_api_as_the_files_own_bytes() {
+    let big: Vec<u8> = (0..=250).cycle().take(1_500_000).collect();
+    let limit = big.len() as u64;
+    let api = "https://api.github.com/repos/dwyl/english-words";
+    let client = page(Some("secret"));
+    let browser = Browser::new(&client, |request: &str| {
+        let (url, headers) = request.split_once('\n').unwrap();
+        let is_raw = headers.contains("accept: application/vnd.github.raw\n");
+        Ok(if url == format!("{api}/contents/words.txt?ref={HEAD}") {
+            if is_raw {
+                ok(&big)
+            } else {
+                ok(include_bytes!(
+                    "fixtures/file-over-1-mb-without-accept.json"
+                ))
+            }
+        } else if url == format!("{api}/contents/link?ref={HEAD}") {
+            // GitHub follows a link here and answers with the file it points to.
+            ok(&big)
+        } else if url == format!("{api}/git/blobs/{LINK}") && is_raw {
+            ok(b"Documentation/RelNotes/2.98.0.adoc")
+        } else {
+            not_found()
+        })
+    });
+    let repo = repo("dwyl/english-words");
+    let file =
+        |name: &str, limit| browser.file(&repo, HEAD, &ArchivePath::parse(name).unwrap(), limit);
+    assert!(
+        file("words.txt", limit).is_ok_and(|bytes| bytes.as_ref() == Some(&big)),
+        "a file over 1 MB arrives whole"
+    );
+    assert!(matches!(file("words.txt", limit - 1), Err(Error::TooBig)));
+    assert!(matches!(file("missing.pak", limit), Ok(None)));
+    let link = Entry {
+        path: ArchivePath::parse("link").unwrap(),
+        mode: 0o120_000,
+        id: Some(LINK.to_owned()),
+    };
+    assert_eq!(
+        browser.entry(&repo, HEAD, &link, limit).unwrap().as_deref(),
+        Some(b"Documentation/RelNotes/2.98.0.adoc".as_slice()),
+        "a link reads as where it points"
+    );
 }

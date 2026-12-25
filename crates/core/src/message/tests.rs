@@ -122,7 +122,7 @@ fn example(id: Id) -> Message {
         | Id::GithubTryLater
         | Id::GithubEnterToken
         | Id::TagMustMatch => m(id),
-        Id::GithubCheckNameSignIn => {
+        Id::GithubCheckNameSignIn | Id::GithubLimitSignIn => {
             m(id).with("sign_in", "sign in with the editor's GitHub login")
         }
         Id::GithubCheckUser | Id::GithubPasswordRefused => m(id).with("user", "octocat"),

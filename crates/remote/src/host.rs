@@ -33,6 +33,30 @@
 //! What pak asks of the program running it in a browser, which has no network, shell or links of
 //! its own. Each call is a file under [`FOLDER`] that the program answers: pak writes the request
 //! to the call's file, then reads the same file for the answer.
+//!
+//! # What `get` asks for
+//!
+//! The first line is the URL. An `authorization` line follows when pak has a login, then an
+//! `accept: application/vnd.github.raw` line where noted; the program sends both as headers. These
+//! are all the addresses pak requests, each one GitHub lets a web page call:
+//!
+//! - `https://api.github.com/repos/{owner}/{repo}`
+//! - `https://api.github.com/repos/{owner}/{repo}/tags?per_page=100&page={n}`
+//! - `https://api.github.com/repos/{owner}/{repo}/branches?per_page=100&page={n}`
+//! - `https://api.github.com/repos/{owner}/{repo}/commits/{revision}`
+//! - `https://api.github.com/repos/{owner}/{repo}/git/trees/{commit}?recursive=1`
+//!
+//! With a login, files come from the API, with the `accept` line:
+//!
+//! - `https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={commit}`
+//! - `https://api.github.com/repos/{owner}/{repo}/git/blobs/{id}`
+//!
+//! Without one, they come from the raw host, which refuses a page's `authorization`:
+//!
+//! - `https://raw.githubusercontent.com/{owner}/{repo}/{commit}/{path}`
+//!
+//! The answer is the status on the first line, a `name: value` line for each header, an empty
+//! line, then the body. pak reads `x-ratelimit-remaining` and `retry-after`.
 
 use std::fs;
 use std::io;

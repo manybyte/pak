@@ -1,7 +1,7 @@
 version = 1
 
 [[annotations]]
-path = "tests/stories/**"
+path = ["tests/stories/**", "crates/remote/src/github/fixtures/**"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 Shawn Bullock", "2026 Abhishek Mallepalli"]
 SPDX-License-Identifier = "MIT"

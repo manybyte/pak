@@ -378,6 +378,7 @@ Runs prepack once approved, then builds <name>.pak at the project root.
         Id::GithubReplaceToken => "replace {token} with a working token",
         Id::GithubRateLimited => "GitHub is limiting requests from this machine",
         Id::GithubSetToken => "set GITHUB_TOKEN to a GitHub token, then run the command again",
+        Id::GithubLimitSignIn => "{sign_in}, then run the command again",
         Id::GithubWait => "wait a few minutes, then run the command again",
         Id::GithubNoAccess => "the GitHub login has no access to github:{repo}",
         Id::GithubNoAccessSignIn => {

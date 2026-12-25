@@ -59,6 +59,8 @@ mod tests;
 const GITHUB: &str = "https://github.com";
 const API: &str = "https://api.github.com";
 const RAW: &str = "https://raw.githubusercontent.com";
+/// The browser build, where GitHub's hourly limit applies and the host holds the login.
+const IN_BROWSER: bool = cfg!(target_os = "wasi");
 
 #[derive(Debug)]
 struct Authentication {
@@ -261,6 +263,25 @@ impl Reader {
         bytes(&path, &shown)
     }
 
+    /// Reads one file [`Reader::tree`] listed at the same commit; a link reads as its target path.
+    pub fn entry(
+        &self,
+        repo: &GithubRepo,
+        commit: &str,
+        entry: &Entry,
+    ) -> Result<Option<Vec<u8>>, Failure> {
+        if self.root.is_some() {
+            return self.file(repo, commit, &entry.path);
+        }
+        self.request(repo, |client| {
+            client.entry(repo, commit, entry, Limits::default().package)
+        })
+        .map_err(|error| {
+            let shown = format!("github:{repo} at {commit}: {}", entry.path);
+            self.failure(repo, &shown, &error)
+        })
+    }
+
     /// Lists every path at a commit through the selected GitHub backend.
     pub fn tree(&self, repo: &GithubRepo, commit: &str) -> Result<Vec<Entry>, Failure> {
         if !Version::is_commit(commit) {
@@ -298,21 +319,19 @@ impl Reader {
             && matches!(result, Ok(None))
         {
             // A missing file or commit in a public repo must never ask for sign-in.
-            match authentication.client.refs(repo) {
-                Ok(_) => {
+            match authentication.client.visible(repo) {
+                Ok(()) => {
                     authentication.public.insert(repo.clone());
                 }
+                // Past the limit nothing says whether the repo is private, but a login can.
+                Err(Error::RateLimited) if IN_BROWSER => result = Err(Error::RateLimited),
                 Err(Error::NotFound | Error::Unauthorized | Error::Forbidden) => {}
                 Err(_) => return result,
             }
         }
         if self.token_name.is_none()
             && !authentication.asked_git
-            && !authentication.public.contains(repo)
-            && matches!(
-                result,
-                Err(Error::Unauthorized | Error::NotFound | Error::Forbidden) | Ok(None)
-            )
+            && wants_login(&result, authentication.public.contains(repo), IN_BROWSER)
         {
             authentication.asked_git = true;
             match git_credentials::fill() {
@@ -405,14 +424,13 @@ impl Reader {
                     Id::GithubNoAccessToken
                 },
             ),
-            Error::RateLimited => (
-                Message::new(Id::GithubRateLimited),
-                if self.token_name.is_some() || user.is_some() {
-                    Id::GithubWait
-                } else {
-                    Id::GithubSetToken
-                },
-            ),
+            Error::RateLimited => {
+                return Failure::new(Message::new(Id::GithubRateLimited)).resolve(limit_step(
+                    authentication.sign_in.as_deref(),
+                    self.token_name.is_some() || user.is_some(),
+                    IN_BROWSER,
+                ));
+            }
             Error::Status(status) => (
                 Message::new(Id::GithubStatus)
                     .with("repo", repo.to_string())
@@ -430,6 +448,25 @@ impl Reader {
                 .with("token", token)
                 .with("user", user.unwrap_or_default()),
         )
+    }
+}
+
+/// Whether a login could change the result: a repo not known to be public can be private, and the
+/// browser's host may hold a login that raises GitHub's hourly limit.
+fn wants_login<T>(result: &Result<Option<T>, Error>, is_public: bool, in_browser: bool) -> bool {
+    match result {
+        Err(Error::Unauthorized | Error::NotFound | Error::Forbidden) | Ok(None) => !is_public,
+        Err(Error::RateLimited) => in_browser,
+        _ => false,
+    }
+}
+
+/// The step past GitHub's hourly limit; nobody can set `GITHUB_TOKEN` in a browser.
+fn limit_step(sign_in: Option<&str>, has_login: bool, in_browser: bool) -> Message {
+    match sign_in {
+        Some(sign_in) if !has_login => Message::new(Id::GithubLimitSignIn).with("sign_in", sign_in),
+        _ if has_login || in_browser => Message::new(Id::GithubWait),
+        _ => Message::new(Id::GithubSetToken),
     }
 }
 
@@ -474,7 +511,11 @@ fn fixture_tree(
         if metadata.is_dir() {
             fixture_tree(root, Path::new(path.as_str()), shown, entries)?;
         }
-        entries.push(Entry { path, mode });
+        entries.push(Entry {
+            path,
+            mode,
+            id: None,
+        });
     }
     Ok(())
 }
